@@ -249,4 +249,29 @@ flash.style.display=bad&&on?'block':'none';
 if(bad)big.textContent='IKAN MAU LEPAS!';else if(now>note)big.textContent='';
 bub.visible=st=='card';for(const b of bub.children){b.position.y+=.008;if(b.position.y>1.6)b.position.y=-1.6}
 })(0)})();
+</script><style>
+#bar{top:calc(66px + env(safe-area-inset-top));left:10px;right:auto;width:62px;height:62px;padding:6px;border-radius:50%;pointer-events:none}
+#bar>*,#bar>small{display:none}
+#bar>#prog{display:grid;place-items:center;width:50px;height:50px;border-radius:50%;background:#1d1812}
+</style>
+<script>
+// perbaikan: fungsi yang hilang
+const metal=c=>std(c,{metalness:.8,roughness:.3});
+// cegah tombol macet saat ditahan lama
+$('act').oncontextmenu=e=>e.preventDefault();
+
+(function fx(){
+  requestAnimationFrame(fx);
+  const reel=st=='reel',t=performance.now()/1000;
+  // joran dan badan bergerak saat menarik
+  rod.rotation.x=-1+(reel?Math.sin(t*(hold?9:4))*(hold?.16:.06):0);
+  body.rotation.x=reel&&hold?-.1-Math.sin(t*9)*.04:0;
+  if(!reel)return;
+  // indikator bulat kecil di pojok
+  const p=Math.min(100,Math.max(0,Math.floor(prog)));
+  const c=ten>75||prog<12?'#ff4a3a':ten>50?'#ffd04a':'#5ee08a';
+  $('prog').textContent=p+'%';
+  $('prog').style.color=c;
+  $('bar').style.background=`conic-gradient(${c} ${p*3.6}deg,#0008 0)`;
+})();
 </script></body></html>
