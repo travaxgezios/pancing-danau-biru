@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>Pancing Danau Biru</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;user-select:none;-webkit-user-select:none}
+body{overflow:hidden;background:#0d3550;font:600 14px system-ui,sans-serif;color:#fff0dc;touch-action:none}
+canvas{display:block}
+button{font:700 14px system-ui;border:1px solid #ffd9a855;border-radius:14px;background:#2b1a33cc;color:#fff0dc;padding:10px;touch-action:none}
+#msg{position:fixed;top:calc(10px + env(safe-area-inset-top));left:10px;right:10px;background:#1d1028bb;padding:10px;border-radius:12px}
+#joy{position:fixed;left:18px;bottom:calc(24px + env(safe-area-inset-bottom));width:128px;height:128px;border-radius:50%;background:#1d102877;border:2px solid #ffd9a866}
+#knob{position:absolute;left:37px;top:37px;width:50px;height:50px;border-radius:50%;background:#ffc27acc}
+#act{position:fixed;right:16px;bottom:calc(24px + env(safe-area-inset-bottom));width:108px;height:108px;border-radius:50%;background:#d9642fdd;font-size:18px}
+#bait{position:fixed;right:16px;bottom:calc(144px + env(safe-area-inset-bottom));width:108px}
+#tools{position:fixed;right:10px;top:calc(70px + env(safe-area-inset-top));display:flex;flex-direction:column;gap:6px}
+#bar{position:fixed;left:8%;right:8%;top:30%;height:16px;background:#0008;border-radius:8px;display:none}
+#ten{height:100%;width:0;border-radius:8px}#prog{position:absolute;top:20px;width:100%;text-align:center}
+#card{position:fixed;left:16px;right:16px;top:62%;display:none;text-align:center;background:#1d1028ee;border-radius:18px;padding:14px;z-index:3}
+#card button{margin-top:10px;width:100%}
+</style></head><body>
+<div id="msg">Jalan pakai analog, geser layar untuk melihat, ketuk air untuk pilih spot.</div>
+<div id="bar"><div id="ten"></div><div id="prog"></div></div>
+<div id="joy"><div id="knob"></div></div>
+<button id="bait"></button><button id="act">Lempar</button>
+<div id="tools"><button id="camb">Kamera: POV Orang</button><button id="stow">Simpan pancing</button></div>
+<div id="card"><h2 id="fn"></h2><p id="fd"></p><button id="ok">Mancing lagi</button></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=i=>document.getElementById(i),T=THREE,V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),R=(a,b)=>a+Math.random()*(b-a),say=t=>$('msg').textContent=t;
+const rn=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});rn.setPixelRatio(Math.min(devicePixelRatio,1.5));rn.shadowMap.enabled=true;rn.shadowMap.type=T.PCFSoftShadowMap;document.body.prepend(rn.domElement);
+const sc=new T.Scene(),cam=new T.PerspectiveCamera(65,1,.1,500),rc=cam.clone();sc.fog=new T.FogExp2(0x9cc4dd,.007);sc.add(cam);
+const sunDir=V(-.45,.5,-.75).normalize();
+sc.add(new T.Mesh(new T.SphereGeometry(400,24,12),new T.ShaderMaterial({side:T.BackSide,fog:false,uniforms:{s:{value:sunDir}},
+vertexShader:'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+fragmentShader:'uniform vec3 s;varying vec3 d;void main(){vec3 n=normalize(d);float h=max(n.y,0.),g=max(dot(n,s),0.);vec3 c=mix(vec3(.72,.85,.93),vec3(.1,.35,.72),smoothstep(0.,.6,h));float w=sin(n.x*9.+sin(n.z*7.))*sin(n.y*38.+n.x*4.);c=mix(c,vec3(1.),smoothstep(.35,.9,w)*(1.-h)*.45);c+=vec3(1.,.8,.5)*(pow(g,40.)*.5+smoothstep(.9992,.9996,g));gl_FragColor=vec4(c,1.);}'})));
+sc.add(new T.HemisphereLight(0xbfe0ff,0x3a4a2a,.75));
+const sun=new T.DirectionalLight(0xfff0d8,1.2);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-20,right:20,top:20,bottom:-20,far:140});sun.shadow.bias=-.001;sc.add(sun,sun.target);
+function tex(draw,rep){const c=document.createElement('canvas');c.width=c.height=128;draw(c.getContext('2d'));const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(rep,rep);t.anisotropy=4;return t}
+const grain=tex(g=>{g.fillStyle='#ddd';g.fillRect(0,0,128,128);for(let i=0;i<1800;i++){const v=R(90,255)|0;g.fillStyle=`rgb(${v},${v},${v})`;g.fillRect(R(0,128),R(0,128),R(1,5),R(1,4))}},60);
+const std=(c,o)=>new T.MeshStandardMaterial(Object.assign({color:c,roughness:.85},o));
+const metal=c=>std(c,{metalness:.7,roughness:.3});
+function mesh(g,m,p,par=sc){const o=new T.Mesh(g,m);if(p)o.position.set(...p);o.castShadow=o.receiveShadow=true;par.add(o);return o}
+const ball=(r,c,p,par,s)=>{const o=mesh(new T.SphereGeometry(r,12,10),std(c),p,par);if(s)o.scale.set(...s);return o};
+// medan: danau + sungai + bukit
+const nz=(x,z)=>Math.sin(x*.07+Math.sin(z*.05)*2)*Math.cos(z*.063)+.5*Math.sin(x*.17+z*.13)+.25*Math.sin(x*.41-z*.37);
+function E(x,z){const a=Math.atan2(x,z+20),lake=Math.hypot(x,z+20)-(49+3*Math.sin(a*5)+2*Math.sin(a*11));return z<-20?Math.min(lake,Math.abs(x-12*Math.sin((z+20)*.045))-10):lake}
+function H(x,z){const e=E(x,z);if(e<0)return Math.max(-6,e*.35);const m=Math.min(1,Math.max(0,(e-10)/55));return Math.min(e*.45,1.6)+m*m*(22+11*nz(x,z)+6*Math.abs(nz(x*3,z*3)))+Math.min(e,6)*.1*nz(x*4,z*4)}
+const tg=new T.PlaneGeometry(300,300,140,140).rotateX(-Math.PI/2).translate(0,0,-20);
+const P=tg.attributes.position;for(let i=0;i<P.count;i++)P.setY(i,H(P.getX(i),P.getZ(i)));tg.computeVertexNormals();
+const col=[],N=tg.attributes.normal,C=new T.Color();for(let i=0;i<P.count;i++){const y=P.getY(i);C.set(y<.5?0x8a6a48:y>27?0xdfe4e8:N.getY(i)<.82?0x756a70:nz(P.getX(i)*5,P.getZ(i)*5)>.2?0x66803a:0x45663a).multiplyScalar(R(.85,1.12));col.push(C.r,C.g,C.b)}
+tg.setAttribute('color',new T.Float32BufferAttribute(col,3));
+mesh(tg,std(0xffffff,{vertexColors:true,map:grain})).castShadow=false;
+function merge(parts){const p=[],n=[],c=[];for(const[g0,color]of parts){const g=g0.index?g0.toNonIndexed():g0;C.set(color);p.push(...g.attributes.position.array);n.push(...g.attributes.normal.array);for(let i=0;i<g.attributes.position.count;i++)c.push(C.r,C.g,C.b)}const o=new T.BufferGeometry();[['position',p],['normal',n],['color',c]].forEach(([a,v])=>o.setAttribute(a,new T.Float32BufferAttribute(v,3)));return o}
+function scatter(geo,count,lo,hi,s0,s1){const m=new T.InstancedMesh(geo,std(0xffffff,{vertexColors:true}),count),d=new T.Object3D();let i=0,t=0;while(i<count&&t++<30000){const x=R(-120,120),z=R(-140,100),e=E(x,z);if(e<lo||e>hi||H(x,z)>25)continue;const s=R(s0,s1);d.position.set(x,H(x,z)-.1,z);d.rotation.y=R(0,6.3);d.scale.set(s,s*R(.8,1.3),s);d.updateMatrix();m.setColorAt(i,C.setScalar(R(.75,1.2)));m.setMatrixAt(i++,d.matrix)}m.count=i;sc.add(m)}
+const pine=[[new T.CylinderGeometry(.12,.22,1.4,5).translate(0,.7,0),0x4a2f22]];for(let i=0;i<4;i++)pine.push([new T.ConeGeometry(1.3-i*.25,1.5,8,1,true).translate(0,1.5+i*.75,0),i%2?0x24442f:0x2e5a36]);
+scatter(merge(pine),500,11,70,.8,1.7);
+scatter(merge([[new T.IcosahedronGeometry(1,1).scale(1,.6,.8),0x8a807a]]),140,-1,7,.15,.8);
+const reed=[];for(let i=0;i<5;i++){const h=R(.5,1.2);reed.push([new T.ConeGeometry(.04,h,3).translate(R(-.3,.3),h/2,R(-.3,.3)),i%2?0x6f8a3a:0xa89a4c])}
+scatter(merge(reed),350,-1.5,2,.6,1.1);
+// air + pantulan
+const rt=new T.WebGLRenderTarget(512,512),uni={map:{value:rt.texture},m:{value:new T.Matrix4()},t:{value:0},s:{value:sunDir}};
+const water=mesh(new T.PlaneGeometry(300,300).rotateX(-Math.PI/2).translate(0,0,-20),new T.ShaderMaterial({uniforms:uni,
+vertexShader:'uniform mat4 m;varying vec4 u;varying vec3 w;void main(){w=(modelMatrix*vec4(position,1.)).xyz;u=m*vec4(w,1.);gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}',
+fragmentShader:'uniform sampler2D map;uniform float t;uniform vec3 s;varying vec4 u;varying vec3 w;void main(){vec2 p=w.xz,d=vec2(0.);for(int i=0;i<3;i++){float f=float(i);vec2 k=vec2(cos(f*2.3),sin(f*2.3))*(.8+f);d+=k*cos(dot(p,k)+t*(1.2+f*.4))*(.05/(1.+f));}vec3 n=normalize(vec3(-d.x,1.,-d.y)),v=normalize(cameraPosition-w);float fr=.3+.7*pow(1.-max(dot(v,n),0.),3.);vec3 r=texture2DProj(map,u+vec4(d*u.w*.25,0.,0.)).rgb;vec3 c=mix(vec3(0.,.27,.4),r,fr)+vec3(1.,.7,.35)*pow(max(dot(reflect(-v,n),s),0.),120.);gl_FragColor=vec4(c,1.);}'}));
+// pemain
+const me=new T.Group();sc.add(me);const body=new T.Group();me.add(body);
+const legs=[-.14,.14].map(x=>{const g=new T.Group();g.position.set(x,.8,0);body.add(g);mesh(new T.CylinderGeometry(.1,.08,.8,8),std(0x2c3550),[0,-.4,0],g);return g});
+mesh(new T.CylinderGeometry(.24,.2,.65,10),std(0xb8452f),[0,1.12,0],body);
+ball(.17,0xd99c73,[0,1.62,0],body);mesh(new T.ConeGeometry(.34,.18,14),std(0xc9a45a),[0,1.8,0],body);
+const hand=new T.Group();hand.position.set(-.3,1.1,.25);hand.rotation.y=Math.PI;me.add(hand);
+// joran & reel
+const view=new T.Group();cam.add(view);const rod=new T.Group();rod.rotation.set(-1,0,.04);
+const segs=[];let par=rod;for(let i=0;i<8;i++){const g=new T.Group();if(i)g.position.y=.32;par.add(g);const r=.026-i*.0026;mesh(new T.CylinderGeometry(r-.002,r,.32,8),i<1?std(0x2b1c14):metal(0x17306a),[0,.16,0],g);mesh(new T.TorusGeometry(r+.004,.005,6,12).rotateX(Math.PI/2),metal(0xd9b35a),[0,.31,0],g);segs.push(g);par=g}
+const tipO=new T.Object3D();tipO.position.y=.32;par.add(tipO);
+const spin=new T.Group();spin.position.set(0,.24,-.1);rod.add(spin);
+mesh(new T.CylinderGeometry(.07,.07,.09,18).rotateZ(Math.PI/2),metal(0xd9b35a),null,spin);
+mesh(new T.BoxGeometry(.02,.15,.025),metal(0xc8d0d8),[.07,.05,0],spin);ball(.028,0xe0572e,[.09,.12,0],spin);
+ball(.055,0xd99c73,[0,.03,.02],rod,[1,1.5,1]);
+const line=new T.Line(new T.BufferGeometry().setFromPoints([V(),V()]),new T.LineBasicMaterial({color:0xffffff}));line.frustumCulled=false;sc.add(line);
+// cipratan
+const NP=100,pp=new Float32Array(NP*3).fill(-20),pv=[...Array(NP)].map(()=>V());let pn=0;
+const pg=new T.BufferGeometry();pg.setAttribute('position',new T.BufferAttribute(pp,3));const drops=new T.Points(pg,new T.PointsMaterial({color:0xe8f8ff,size:.11}));drops.frustumCulled=false;sc.add(drops);
+function splash(p,n,f){while(n--){pp.set([p.x,.05,p.z],pn*3);pv[pn].set(R(-1,1)*f*.4,R(.5,1)*f,R(-1,1)*f*.4);pn=(pn+1)%NP}}
+// umpan
+function tube(pts,r,c,g){mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts.map(p=>V(...p))),20,r,6),std(c),null,g)}
+function baitModel(i){const g=new T.Group();tube([[0,.35,0],[0,-.05,0],[.1,-.16,0],[.19,-.04,0]],.018,0xcfd6dd,g);
+if(i==0)tube([[-.2,.08,0],[-.05,-.05,.06],[.08,-.16,-.05],[.2,-.06,.05],[.24,-.24,0]],.045,0xd8657a,g);
+else if(i==1)for(const p of[[.1,-.15,0],[.02,-.09,.08],[.18,-.09,-.05],[.09,-.05,.02]])ball(.085,0x8a5a24,p,g);
+else{for(let k=0;k<6;k++){const a=k*.5;ball(.095-k*.01,k%2?0xff8a5c:0xf2a27a,[.12-Math.cos(a)*.2,-.16+Math.sin(a)*.2,0],g)}for(const s of[-1,1]){tube([[-.08,-.16,0],[-.22,-.02,s*.08],[-.25,.2,s*.15]],.008,0xffb08a,g);ball(.018,0x111111,[-.1,-.13,s*.08],g)}}return g}
+const baits=['Cacing','Pelet','Udang'];let bi=0,hook,icon;
+// ikan: nama,panjang,tinggi,tebal,warna,pola,umpan,berat min,maks
+const F=[['Ikan Nila',1.6,.7,.28,'#8d9a82','garis',1,.3,1.5],['Ikan Lele',2.2,.34,.34,'#3b352f','polos',0,.4,2.5],['Ikan Mas',1.8,.62,.34,'#e8a11f','sisik',1,.5,3],['Ikan Gabus',2.4,.34,.3,'#4a5030','belang',2,.6,3.5],['Ikan Bawal',1.5,1.05,.22,'#aab4bc','perut',2,.5,4]];
+function fish(f){const[,L,h,w,c,pat]=f,g=new T.Group();const skin=tex(x=>{x.fillStyle=c;x.fillRect(0,0,128,128);x.fillStyle=x.strokeStyle='#0006';if(pat=='garis')for(let i=10;i<128;i+=18)x.fillRect(0,i,128,6);if(pat=='belang')for(let i=0;i<45;i++){x.beginPath();x.arc(R(0,128),R(0,128),R(3,10),0,7);x.fill()}if(pat=='sisik')for(let a=0;a<128;a+=10)for(let b=0;b<128;b+=10){x.beginPath();x.arc(a+(b%20?5:0),b,6,0,3.14);x.stroke()}if(pat=='perut'){x.fillStyle='#d8442acc';x.fillRect(60,0,40,128)}},1);
+const long=pat=='polos'||pat=='belang',pts=[];for(let i=0;i<=20;i++){const t=i/20;pts.push(new T.Vector2(Math.max(.02,Math.pow(Math.sin(Math.PI*Math.min(.97,t*.86+.07)),long?.45:.85)*(t<.3?.35+t*2.2:1)),(t-.5)*L))}
+mesh(new T.LatheGeometry(pts,24).rotateZ(-Math.PI/2),std(0xffffff,{map:skin,metalness:.25,roughness:.45}),null,g).scale.set(1,h/2,w/2*1.3);
+const fm=std(pat=='sisik'?0xd85a20:pat=='perut'?0xc8502e:0x57503c,{side:T.DoubleSide});
+const fin=(a,p)=>{const s=new T.Shape();s.moveTo(...a[0]);a.slice(1).forEach(q=>s.lineTo(...q));mesh(new T.ShapeGeometry(s),fm,p,g)};
+fin(pat=='belang'?[[0,0],[-.25,.25],[-.45,0],[-.25,-.25]]:[[0,0],[-.45,.4],[-.3,0],[-.45,-.4]],[-L/2+.08,0,0]);
+fin(long?[[-L*.32,0],[-L*.25,.14],[L*.18,.14],[L*.22,0]]:[[-.4,0],[-.25,pat=='perut'?.45:.28],[.3,0]],[0,h*.43,0]);
+fin([[0,0],[-.3,-.22],[.1,0]],[.1,-h*.42,0]);
+for(const s of[-1,1]){ball(.06,0xf4e8c0,[L*.34,h*.12,s*w*.5],g);ball(.035,0x080808,[L*.35,h*.12,s*(w*.5+.045)],g);if(pat=='polos'||pat=='sisik'){const k=pat=='polos'?1:.35;tube([[L*.45,0,s*.08],[L*.5+.2*k,0,s*.45*k],[L*.5,-.3*k,s*.65*k]],.012,0x2a2420,g)}}return g}
+const mini=new T.Scene(),mc=new T.PerspectiveCamera(35,1,.1,20);mini.background=new T.Color(0x2b1a3d);mini.add(new T.HemisphereLight(0xffeedd,0x443355,1.2));
+function setBait(){if(hook)sc.remove(hook);if(icon)mini.remove(icon);hook=baitModel(bi);sc.add(hook);icon=baitModel(bi);mini.add(icon);$('bait').textContent='Umpan: '+baits[bi]}setBait();
+const mark=mesh(new T.TorusGeometry(.6,.05,6,24).rotateX(Math.PI/2),new T.MeshBasicMaterial({color:0xffe08a}),[0,.08,20]),bob=ball(.14,0xff4a30,[0,0,0]);
+let st='idle',tm=0,prog=0,ten=0,hold=false,yaw=Math.PI,pit=0,jx=0,jy=0,mode=0,stowed=false,shown;
+const pos=V(0,0,30),from=V(),last=V(0,0,20);
+function setCam(){const p=mode==0?view:hand;p.add(rod);rod.position.set(...(mode==0?[.08,-.46,-1]:[0,0,0]));body.visible=mode==2;$('camb').textContent='Kamera: '+['POV Orang','POV Joran','Belakang'][mode]}setCam();
+$('camb').onclick=()=>{mode=(mode+1)%3;setCam()};
+$('stow').onclick=()=>{if(st!='idle')return say('Selesaikan dulu lemparannya.');stowed=!stowed;$('stow').textContent=stowed?'Keluarkan pancing':'Simpan pancing';say(stowed?'Pancing disimpan.':'Pancing siap.')};
+function reset(m){st='idle';$('bar').style.display='none';$('act').textContent='Lempar';if(m)say(m)}
+$('act').onpointerdown=()=>{if(stowed)return say('Keluarkan pancing dulu.');hold=true;
+if(st=='idle'){const d=mark.position.distanceTo(V(pos.x,.08,pos.z));if(d>35)return say('Spot terlalu jauh, ketuk air yang lebih dekat.');yaw=Math.atan2(mark.position.x-pos.x,mark.position.z-pos.z);from.copy(tipO.getWorldPosition(V()));st='fly';tm=0;say('Umpan melayang...')}
+else if(st=='wait')reset('Senar ditarik.');else if(st=='bite'){st='reel';prog=20;ten=20;$('bar').style.display='block';$('act').textContent='Tahan!';say('Tahan untuk menarik, lepas kalau merah.')}};
+addEventListener('pointerup',e=>{if(e.target.id=='act')hold=false});addEventListener('pointercancel',()=>hold=false);
+$('bait').onclick=()=>{if(st=='idle'){bi=(bi+1)%3;setBait()}};
+function caught(){const far=mark.position.distanceTo(pos)>16,pool=F.map(f=>(f[6]==bi?6:1)*(far&&f[8]>2.9?2:1));let r=R(0,pool.reduce((a,b)=>a+b)),i=0;while((r-=pool[i])>0)i++;shown=fish(F[i]);sc.add(shown);reset('Strike! Ikannya melompat!');st='jump';tm=0;
+$('fn').textContent=F[i][0];$('fd').textContent=R(F[i][7],F[i][8]).toFixed(2)+' kg, umpan '+baits[bi].toLowerCase();splash(mark.position,60,5)}
+$('ok').onclick=()=>{mini.remove(shown);shown=null;icon.visible=true;$('card').style.display='none';reset('Ketuk air untuk pilih spot.')};
+const joy=$('joy');let jid=null,look=null;
+function jm(e){const b=joy.getBoundingClientRect(),x=(e.clientX-b.left-64)/45,y=(e.clientY-b.top-64)/45,l=Math.max(1,Math.hypot(x,y));jx=x/l;jy=y/l;$('knob').style.transform=`translate(${jx*40}px,${jy*40}px)`}
+joy.onpointerdown=e=>{jid=e.pointerId;joy.setPointerCapture(jid);jm(e)};joy.onpointermove=e=>{if(e.pointerId==jid)jm(e)};joy.onpointerup=joy.onpointercancel=()=>{jid=null;jx=jy=0;$('knob').style.transform=''};
+const cv=rn.domElement;cv.onpointerdown=e=>{look={id:e.pointerId,x:e.clientX,y:e.clientY,d:0};cv.setPointerCapture(e.pointerId)};
+cv.onpointermove=e=>{if(!look||look.id!=e.pointerId)return;const x=e.clientX-look.x,y=e.clientY-look.y;yaw-=x*.006;pit=Math.max(-1,Math.min(2,pit+y*.008));look.d+=Math.abs(x)+Math.abs(y);look.x=e.clientX;look.y=e.clientY};
+cv.onpointerup=e=>{if(look&&look.id==e.pointerId&&look.d<10&&st=='idle'){const r=new T.Raycaster();r.setFromCamera({x:e.clientX/innerWidth*2-1,y:1-e.clientY/innerHeight*2},cam);const p=r.ray.intersectPlane(new T.Plane(V(0,1,0),0),V());if(p&&H(p.x,p.z)<-.3&&p.distanceTo(pos)<35){mark.position.set(p.x,.08,p.z);say('Spot dipilih. Tekan Lempar.')}else say('Di situ tidak bisa. Pilih air yang lebih dekat.')}look=null};
+cv.onpointercancel=()=>look=null;
+function size(){rn.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}addEventListener('resize',size);size();
+const clock=new T.Clock();let step=0;
+(function loop(){requestAnimationFrame(loop);const dt=Math.min(clock.getDelta(),.05),t=clock.elapsedTime,fx=Math.sin(yaw),fz=Math.cos(yaw);
+const walking=st=='idle'&&Math.hypot(jx,jy)>.12;
+if(walking){const dx=(-fx*jy-fz*jx)*4*dt,dz=(-fz*jy+fx*jx)*4*dt,ok=(x,z)=>{const e=E(x,z);return e>-.6&&e<9};
+if(ok(pos.x+dx,pos.z+dz)){pos.x+=dx;pos.z+=dz}else if(ok(pos.x+dx,pos.z))pos.x+=dx;else if(ok(pos.x,pos.z+dz))pos.z+=dz;step+=dt*9}
+const g=Math.max(H(pos.x,pos.z),-.2),sw=walking?Math.sin(step):0;
+me.position.set(pos.x,g,pos.z);me.rotation.y=yaw;legs[0].rotation.x=sw*.6;legs[1].rotation.x=-sw*.6;
+rod.visible=!stowed;
+const bend=st=='reel'?.05+ten*.0012+Math.sin(t*14)*.008:st=='bite'?.08+Math.sin(t*20)*.03:st=='fly'&&tm<.25?-.06:.006;
+segs.forEach((s,i)=>{if(i>1)s.rotation.x+=(-bend*i/5-s.rotation.x)*.2});
+if(st=='reel'&&hold)spin.rotation.x-=dt*16;else if(st=='fly')spin.rotation.x+=dt*25;
+let aim;
+if(mode==0){cam.position.set(pos.x,g+1.65+Math.abs(sw)*.05,pos.z);aim=V(pos.x+fx*8,cam.position.y-1-pit*3,pos.z+fz*8)}
+else if(mode==1){me.updateMatrixWorld(true);const p=tipO.getWorldPosition(V());cam.position.set(p.x-fx*1.3+fz*.4,p.y+.35,p.z-fz*1.3-fx*.4);aim=st=='idle'?V(p.x+fx*5,p.y-1.5-pit*2,p.z+fz*5):last.clone()}
+else{cam.position.set(pos.x-fx*4.5,g+3,pos.z-fz*4.5);cam.position.y=Math.max(cam.position.y,H(cam.position.x,cam.position.z)+1);aim=V(pos.x+fx*4,g+.8-pit*2,pos.z+fz*4)}
+cam.lookAt(aim);sc.updateMatrixWorld();
+const tip=tipO.getWorldPosition(V()),end=tip.clone().add(V(0,-.7,0));
+if(st=='fly'){tm+=dt;const k=Math.min(1,tm);end.lerpVectors(from,mark.position,k);end.y+=Math.sin(k*Math.PI)*3;if(k==1){st='wait';tm=R(2,6);splash(end,20,2.5);say('Tunggu pelampung bergerak...')}}
+else if(st=='wait'||st=='bite'||st=='reel'){end.copy(mark.position);end.y=.08+Math.sin(t*3)*.03}
+if(st=='wait'&&(tm-=dt)<0){st='bite';tm=1.6;$('act').textContent='SENTAK!';say('Disambar! Tekan SENTAK!');navigator.vibrate&&navigator.vibrate(200)}
+else if(st=='bite'){end.y=-.1+Math.sin(t*22)*.1;if(Math.random()<.3)splash(end,3,1.8);if((tm-=dt)<0)reset('Ikan lepas, terlambat menyentak.')}
+else if(st=='reel'){const pull=Math.sin(t*2.7)>.4?2:1;prog+=(hold?22:-9)*dt;ten=Math.max(0,ten+(hold?26*pull:-45)*dt);end.x+=Math.sin(t*7)*.5;if(Math.random()<.25*pull)splash(end,4,2);$('prog').textContent='Tarikan '+Math.round(Math.max(0,prog))+'%';Object.assign($('ten').style,{width:Math.min(100,ten)+'%',background:ten>70?'#ff4a3a':ten>40?'#ffd04a':'#5ee08a'});if(ten>=100)reset('Senar putus!');else if(prog<=0)reset('Ikannya kabur.');else if(prog>=100)caught()}
+else if(st=='jump'){tm+=dt;const k=Math.min(1,tm/1.8);end.lerpVectors(mark.position,V(pos.x+fx*2.5,g+.8,pos.z+fz*2.5),k);end.y+=Math.sin(k*Math.PI)*3;shown.position.copy(end);shown.rotation.set(0,yaw+Math.sin(t*9)*.4,Math.cos(k*Math.PI)*.9);if(k==1){st='card';mini.add(shown);shown.position.set(0,0,0);shown.rotation.set(0,0,0);icon.visible=false;$('card').style.display='block'}}
+last.copy(end);bob.position.copy(end);bob.visible=st=='fly'||st=='wait'||st=='bite'||st=='reel';
+hook.position.copy(end);hook.visible=!stowed&&(st=='idle'||st=='fly');
+line.visible=!stowed&&st!='card';line.geometry.setFromPoints([tip,end.clone().add(V(0,st=='idle'?.3:0,0))]);
+for(let i=0;i<NP;i++)if(pp[i*3+1]>-1){pv[i].y-=9.8*dt;pp[i*3]+=pv[i].x*dt;pp[i*3+1]+=pv[i].y*dt;pp[i*3+2]+=pv[i].z*dt}pg.attributes.position.needsUpdate=true;
+mark.visible=st=='idle'&&!stowed;
+sun.target.position.copy(pos);sun.position.copy(pos).addScaledVector(sunDir,60);
+rc.copy(cam,false);rc.position.y*=-1;rc.up.set(0,1,0);rc.lookAt(aim.x,-aim.y,aim.z);rc.updateMatrixWorld();
+uni.m.value.set(.5,0,0,.5,0,.5,0,.5,0,0,.5,.5,0,0,0,1).multiply(rc.projectionMatrix).multiply(rc.matrixWorldInverse);uni.t.value=t;
+water.visible=view.visible=false;rn.clippingPlanes=[new T.Plane(V(0,1,0),.05)];rn.setRenderTarget(rt);rn.render(sc,rc);rn.setRenderTarget(null);rn.clippingPlanes=[];water.visible=view.visible=true;
+rn.setScissorTest(false);rn.setViewport(0,0,innerWidth,innerHeight);rn.render(sc,cam);
+if(stowed)return;
+let w=90,h=90,x=innerWidth-100,y=innerHeight-200-h;
+if(st=='card'){w=innerWidth-32;h=innerHeight*.36;x=16;y=innerHeight*.42;shown.rotation.y=Math.sin(t)*.7}else icon.rotation.y=t;
+y=Math.max(0,y);mc.aspect=w/h;mc.updateProjectionMatrix();mc.position.z=st=='card'?Math.max(4.6,5.8/mc.aspect):1.5;
+rn.setScissorTest(true);rn.setScissor(x,y,w,h);rn.setViewport(x,y,w,h);rn.render(mini,mc)})();
+</script></body></html>
